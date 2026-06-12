@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>NF Live QR Scanner (Multi-Lokasi)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; text-align: center; margin: 0; padding: 20px; background-color: #f0f2f5; }
+    #container { max-width: 600px; margin: 20px auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; background: #222; margin-top: 15px; }
+    #hasil { margin-top: 20px; padding: 15px; font-size: 18px; font-weight: bold; border-radius: 6px; display: none; }
+    
+    /* Style Komponen Dropdown */
+    .form-group { margin-bottom: 20px; text-align: left; background: #e9ecef; padding: 15px; border-radius: 8px; border-left: 5px solid #0275d8; }
+    .form-group label { font-weight: bold; display: block; margin-bottom: 8px; color: #495057; font-size: 14px; }
+    .select-style { width: 100%; padding: 10px; font-size: 16px; border-radius: 5px; border: 1px solid #ced4da; background-color: white; font-weight: 500; }
+    
+    .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    .loading { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+    h2 { color: #0275d8; margin-top: 0; margin-bottom: 5px; }
+    p { color: #6c757d; font-size: 14px; margin-top: 0; }
+  </style>
+</head>
+<body>
+
+<div id="container">
+  <h2>NF LIVE QR SCANNER</h2>
+  <p>Sistem Absensi Kehadiran Siswa</p>
+  
+  <div class="form-group">
+    <label for="lokasi-belajar">📍 PILIH LOKASI BELAJAR (CABANG):</label>
+    <select id="lokasi-belajar" class="select-style" onchange="simpanPilihanLokasi()">
+      <option value="" disabled selected>-- Pilih Cabang Lokasi Terlebih Dahulu --</option>
+      <option value="Bandung 2">Bandung 2</option>
+      <option value="Bekasi">Bekasi</option>
+      <option value="Bogor">Bogor</option>
+      <option value="Jakarta Timur">Jakarta Timur</option>
+      </select>
+  </div>
+
+  <div id="reader"></div>
+  <div id="hasil"></div>
+</div>
+
+<script>
+  // PENTING: Ganti dengan URL Web App Google Apps Script Anda
+  const WEB_APP_URL = "URL_WEB_APP_ANDA_DI_SINI"; 
+
+  const html5QrCode = new Html5Qrcode("reader");
+  const config = { fps: 15, qrbox: { width: 280, height: 280 } };
+
+  // Mengingat pilihan lokasi terakhir menggunakan localStorage agar tidak perlu pilih ulang setiap buka file
+  function loadPilihanLokasi() {
+    const savedLokasi = localStorage.getItem("selected_lokasi");
+    if (savedLokasi) {
+      document.getElementById("lokasi-belajar").value = savedLokasi;
+    }
+  }
+
+  function simpanPilihanLokasi() {
+    const lokasi = document.getElementById("lokasi-belajar").value;
+    localStorage.setItem("selected_lokasi", lokasi);
+  }
+
+  function startScanning() {
+    loadPilihanLokasi();
+
+    html5QrCode.start({ facingMode: "environment" }, config, (decodedText) => {
+      const lokasiPilihan = document.getElementById("lokasi-belajar").value;
+      const hasilDiv = document.getElementById("hasil");
+      hasilDiv.style.display = "block";
+
+      // Validasi wajib pilih lokasi sebelum scan kartu siswa
+      if (!lokasiPilihan) {
+        hasilDiv.className = "error";
+        hasilDiv.innerHTML = "⚠️ GAGAL: Anda harus memilih Lokasi Belajar dulu di atas!";
+        return;
+      }
+
+      // Pause scanner saat memproses data agar tidak terjadi double-trigger
+      html5QrCode.pause(true);
+      
+      hasilDiv.className = "loading";
+      hasilDiv.innerHTML = "Memproses ID: " + decodedText + "...";
+
+      // Mengirim data ke Google Sheet beserta parameter lokasi pilihan dari dropdown
+      fetch(`${WEB_APP_URL}?noNF=${encodeURIComponent(decodedText)}&lokasiScan=${encodeURIComponent(lokasiPilihan)}`, {
+        method: 'GET',
+        mode: 'cors'
+      })
+      .then(response => response.json())
+      .then(data => {
+        if (data.status === "SUCCESS") {
+          hasilDiv.className = "success";
+          hasilDiv.innerHTML = `🎉 BERHASIL!<br>Nama: ${data.nama}<br>Kelas: ${data.kelas}<br><small>Lokasi: ${lokasiPilihan}</small>`;
+        } else {
+          hasilDiv.className = "error";
+          hasilDiv.innerHTML = `❌ GAGAL: ${data.pesan}`;
+        }
+        // Nyalakan kembali scanner setelah jeda 2.5 detik untuk siswa berikutnya
+        setTimeout(() => { hasilDiv.style.display = "none"; html5QrCode.resume(); }, 2500);
+      })
+      .catch(err => {
+        hasilDiv.className = "error";
+        hasilDiv.innerHTML = "⚠️ Gagal tersambung ke Google Sheets / API pusat.";
+        setTimeout(() => { html5QrCode.resume(); }, 2500);
+      });
+    })
+    .catch(err => {
+      alert("Kamera tidak terdeteksi atau izin ditolak: " + err);
+    });
+  }
+
+  // Jalankan sistem otomatis saat halaman selesai dimuat
+  window.onload = startScanning;
+</script>
+
+</body>
+</html>
